@@ -155,6 +155,10 @@ class LoxiaTransaction {
   /// A scalar SELECT bound to this transaction.
   TableQuery expression() => TableQuery.expression(_engine);
 
+  /// Tunes pgvector HNSW search for this transaction.
+  Future<void> setVectorSearchEfSearch(int value) =>
+      _engine.setVectorSearchEfSearch(value);
+
   /// Returns a repository bound to this transaction.
   EntityRepository<T, PartialEntity<T>> getRepository<T extends Entity>() {
     final descriptor = _registry[T];

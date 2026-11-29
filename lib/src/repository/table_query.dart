@@ -68,11 +68,10 @@ class TableQuery {
     }
 
     final conditions = where
-        .map((condition) => condition.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (condition) =>
+              condition.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .where((sql) => sql != null && sql.isNotEmpty)
         .cast<String>()
         .toList(growable: false);
@@ -82,28 +81,36 @@ class TableQuery {
 
     if (groupBy.isNotEmpty) {
       final rendered = groupBy
-          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .map(
+            (expr) =>
+                expr.toSql(alias, params, placeholderForIndex: placeholder),
+          )
           .join(', ');
       buffer.write(' GROUP BY $rendered');
     }
     if (having.isNotEmpty) {
       final rendered = having
-          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .map(
+            (expr) =>
+                expr.toSql(alias, params, placeholderForIndex: placeholder),
+          )
           .join(' AND ');
       buffer.write(' HAVING $rendered');
     }
     if (orderBy.isNotEmpty) {
-      final rendered = orderBy.map((order) {
-        final direction = order.ascending ? 'ASC' : 'DESC';
-        final nulls = order.nullsLast ? ' NULLS LAST' : '';
-        final expression = order.expression;
-        if (expression != null) {
-          return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
-              '$direction$nulls';
-        }
-        return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
-            '$direction$nulls';
-      }).join(', ');
+      final rendered = orderBy
+          .map((order) {
+            final direction = order.ascending ? 'ASC' : 'DESC';
+            final nulls = order.nullsLast ? ' NULLS LAST' : '';
+            final expression = order.expression;
+            if (expression != null) {
+              return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
+                  '$direction$nulls';
+            }
+            return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
+                '$direction$nulls';
+          })
+          .join(', ');
       buffer.write(' ORDER BY $rendered');
     }
     if (limit != null) buffer.write(' LIMIT $limit');
@@ -184,10 +191,12 @@ class TableQuery {
     String placeholder(int index) => engine.placeholderFor(index);
     final columns = values.keys.map(quoteSqlIdentifier).join(', ');
     final rendered = values.values
-        .map((value) => value.toSql(alias, params, placeholderForIndex: placeholder))
+        .map(
+          (value) =>
+              value.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .join(', ');
-    final sql =
-        'INSERT INTO $_tableRef ($columns) VALUES ($rendered)';
+    final sql = 'INSERT INTO $_tableRef ($columns) VALUES ($rendered)';
     return engine.execute(sql, params);
   }
 
@@ -200,7 +209,10 @@ class TableQuery {
     String placeholder(int index) => engine.placeholderFor(index);
     final columns = values.keys.map(quoteSqlIdentifier).join(', ');
     final rendered = values.values
-        .map((value) => value.toSql(alias, params, placeholderForIndex: placeholder))
+        .map(
+          (value) =>
+              value.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .join(', ');
     final buffer = StringBuffer()
       ..write('INSERT INTO $_tableRef ($columns) VALUES ($rendered)')
@@ -213,13 +225,10 @@ class TableQuery {
     Map<String, Object?> values, {
     List<Object> returning = const [],
   }) {
-    return insertExpressionsReturning(
-      {
-        for (final entry in values.entries)
-          entry.key: SqlExpression.value(entry.value),
-      },
-      returning: returning,
-    );
+    return insertExpressionsReturning({
+      for (final entry in values.entries)
+        entry.key: SqlExpression.value(entry.value),
+    }, returning: returning);
   }
 
   /// Inserts many rows in one statement. All rows must share the same columns.
@@ -228,8 +237,7 @@ class TableQuery {
     if (list.isEmpty) return Future.value(0);
     final columns = list.first.keys.toList(growable: false);
     for (final row in list) {
-      if (row.length != columns.length ||
-          !columns.every(row.containsKey)) {
+      if (row.length != columns.length || !columns.every(row.containsKey)) {
         throw ArgumentError('All inserted rows must use the same columns');
       }
     }
@@ -264,11 +272,13 @@ class TableQuery {
     String placeholder(int index) => engine.placeholderFor(index);
     final columns = values.keys.toList(growable: false);
     final renderedValues = columns
-        .map((column) => values[column]!.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (column) => values[column]!.toSql(
+            alias,
+            params,
+            placeholderForIndex: placeholder,
+          ),
+        )
         .join(', ');
     final buffer = StringBuffer()
       ..write('INSERT INTO $_tableRef ')
@@ -278,11 +288,10 @@ class TableQuery {
         'ON CONFLICT (${conflictColumns.map(quoteSqlIdentifier).join(', ')}) ',
       );
 
-    final updates = <String, SqlExpression>{
-      ...?updateExpressions,
-    };
+    final updates = <String, SqlExpression>{...?updateExpressions};
     for (final column
-        in updateColumns ?? columns.where((c) => !conflictColumns.contains(c))) {
+        in updateColumns ??
+            columns.where((c) => !conflictColumns.contains(c))) {
       updates.putIfAbsent(
         column,
         () => SqlExpression.raw('EXCLUDED.${quoteSqlIdentifier(column)}'),
@@ -322,11 +331,13 @@ class TableQuery {
     String placeholder(int index) => engine.placeholderFor(index);
     final columns = values.keys.toList(growable: false);
     final renderedValues = columns
-        .map((column) => values[column]!.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (column) => values[column]!.toSql(
+            alias,
+            params,
+            placeholderForIndex: placeholder,
+          ),
+        )
         .join(', ');
     final buffer = StringBuffer()
       ..write('INSERT INTO $_tableRef ')
@@ -337,7 +348,8 @@ class TableQuery {
       );
     final updates = <String, SqlExpression>{...?updateExpressions};
     for (final column
-        in updateColumns ?? columns.where((c) => !conflictColumns.contains(c))) {
+        in updateColumns ??
+            columns.where((c) => !conflictColumns.contains(c))) {
       updates.putIfAbsent(
         column,
         () => SqlExpression.raw('EXCLUDED.${quoteSqlIdentifier(column)}'),
@@ -389,13 +401,10 @@ class TableQuery {
     Map<String, Object?> values, {
     List<WhereExpression> where = const [],
   }) {
-    return updateExpressions(
-      {
-        for (final entry in values.entries)
-          entry.key: SqlExpression.value(entry.value),
-      },
-      where: where,
-    );
+    return updateExpressions({
+      for (final entry in values.entries)
+        entry.key: SqlExpression.value(entry.value),
+    }, where: where);
   }
 
   Future<int> updateExpressions(
@@ -412,13 +421,14 @@ class TableQuery {
               '${entry.value.toSql(alias, params, placeholderForIndex: placeholder)}',
         )
         .join(', ');
-    final buffer = StringBuffer('UPDATE $_tableRef AS $_aliasRef SET $assignments');
+    final buffer = StringBuffer(
+      'UPDATE $_tableRef AS $_aliasRef SET $assignments',
+    );
     final conditions = where
-        .map((condition) => condition.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (condition) =>
+              condition.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .where((sql) => sql != null && sql.isNotEmpty)
         .cast<String>()
         .toList(growable: false);
@@ -443,13 +453,14 @@ class TableQuery {
               '${entry.value.toSql(alias, params, placeholderForIndex: placeholder)}',
         )
         .join(', ');
-    final buffer = StringBuffer('UPDATE $_tableRef AS $_aliasRef SET $assignments');
+    final buffer = StringBuffer(
+      'UPDATE $_tableRef AS $_aliasRef SET $assignments',
+    );
     final conditions = where
-        .map((condition) => condition.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (condition) =>
+              condition.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .where((sql) => sql != null && sql.isNotEmpty)
         .cast<String>()
         .toList(growable: false);
@@ -469,26 +480,25 @@ class TableQuery {
     String Function(int index) placeholder,
   ) {
     if (returning.isEmpty) return '*';
-    return returning.map((item) {
-      if (item is SqlColumn) {
-        return item.toSql(alias, params, placeholder);
-      }
-      return quoteSqlIdentifier(item as String);
-    }).join(', ');
+    return returning
+        .map((item) {
+          if (item is SqlColumn) {
+            return item.toSql(alias, params, placeholder);
+          }
+          return quoteSqlIdentifier(item as String);
+        })
+        .join(', ');
   }
 
-  Future<int> delete({
-    List<WhereExpression> where = const [],
-  }) {
+  Future<int> delete({List<WhereExpression> where = const []}) {
     final params = <Object?>[];
     String placeholder(int index) => engine.placeholderFor(index);
     final buffer = StringBuffer('DELETE FROM $_tableRef AS $_aliasRef');
     final conditions = where
-        .map((condition) => condition.toSql(
-              alias,
-              params,
-              placeholderForIndex: placeholder,
-            ))
+        .map(
+          (condition) =>
+              condition.toSql(alias, params, placeholderForIndex: placeholder),
+        )
         .where((sql) => sql != null && sql.isNotEmpty)
         .cast<String>()
         .toList(growable: false);
@@ -498,4 +508,3 @@ class TableQuery {
     return engine.execute(buffer.toString(), params);
   }
 }
-

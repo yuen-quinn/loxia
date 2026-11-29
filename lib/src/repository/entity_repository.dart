@@ -240,28 +240,36 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
 
     if (groupBy.isNotEmpty) {
       final rendered = groupBy
-          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .map(
+            (expr) =>
+                expr.toSql(alias, params, placeholderForIndex: placeholder),
+          )
           .join(', ');
       sql.write(' GROUP BY $rendered');
     }
     if (having.isNotEmpty) {
       final rendered = having
-          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .map(
+            (expr) =>
+                expr.toSql(alias, params, placeholderForIndex: placeholder),
+          )
           .join(' AND ');
       sql.write(' HAVING $rendered');
     }
     if (orderBy.isNotEmpty) {
-      final rendered = orderBy.map((order) {
-        final direction = order.ascending ? 'ASC' : 'DESC';
-        final nulls = order.nullsLast ? ' NULLS LAST' : '';
-        final expression = order.expression;
-        if (expression != null) {
-          return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
-              '$direction$nulls';
-        }
-        return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
-            '$direction$nulls';
-      }).join(', ');
+      final rendered = orderBy
+          .map((order) {
+            final direction = order.ascending ? 'ASC' : 'DESC';
+            final nulls = order.nullsLast ? ' NULLS LAST' : '';
+            final expression = order.expression;
+            if (expression != null) {
+              return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
+                  '$direction$nulls';
+            }
+            return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
+                '$direction$nulls';
+          })
+          .join(', ');
       sql.write(' ORDER BY $rendered');
     }
     if (limit != null) sql.write(' LIMIT $limit');
@@ -530,7 +538,8 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
     final updates = updateExpressions == null
         ? <String, SqlExpression>{}
         : Map<String, SqlExpression>.from(updateExpressions);
-    final updateTargets = updateColumns ??
+    final updateTargets =
+        updateColumns ??
         orderedColumns.where((column) => !conflictColumns.contains(column));
     for (final column in updateTargets) {
       updates.putIfAbsent(
@@ -2108,16 +2117,18 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
     List<Object?> params,
   ) {
     if (orderBy == null || orderBy.isEmpty) return '';
-    final parts = orderBy.map((order) {
-      final direction = order.ascending ? 'ASC' : 'DESC';
-      final nulls = order.nullsLast ? ' NULLS LAST' : '';
-      final expression = order.expression;
-      if (expression != null) {
-        final sql = expression.toSql(alias, params);
-        return '$sql $direction$nulls';
-      }
-      return '"$alias"."${order.field}" $direction$nulls';
-    }).join(', ');
+    final parts = orderBy
+        .map((order) {
+          final direction = order.ascending ? 'ASC' : 'DESC';
+          final nulls = order.nullsLast ? ' NULLS LAST' : '';
+          final expression = order.expression;
+          if (expression != null) {
+            final sql = expression.toSql(alias, params);
+            return '$sql $direction$nulls';
+          }
+          return '"$alias"."${order.field}" $direction$nulls';
+        })
+        .join(', ');
     return ' ORDER BY $parts';
   }
 

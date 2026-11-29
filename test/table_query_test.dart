@@ -107,9 +107,9 @@ void main() {
       await TableQuery(engine, 'tb_package_embeddings').select(
         columns: [
           SqlExpression.column('t.package_name').as('package_name'),
-          SqlExpression.column('t.embedding')
-              .cosineDistance([1, 2, 3])
-              .as('distance'),
+          SqlExpression.column(
+            't.embedding',
+          ).cosineDistance([1, 2, 3]).as('distance'),
         ],
         orderBy: [
           OrderBy.expression(
@@ -119,10 +119,7 @@ void main() {
         limit: 5,
       );
 
-      expect(
-        engine.lastSql,
-        contains('"t"."embedding" <=> \$1::vector'),
-      );
+      expect(engine.lastSql, contains('"t"."embedding" <=> \$1::vector'));
       expect(engine.lastParams, ['[1.0,2.0,3.0]', '[1.0,2.0,3.0]']);
     });
 
@@ -137,7 +134,8 @@ void main() {
         conflictColumns: const ['user_id', 'feature'],
         updateColumns: const [],
         updateExpressions: {
-          'used': SqlExpression.column('tb_usage_counters.used') +
+          'used':
+              SqlExpression.column('tb_usage_counters.used') +
               SqlExpression.value(1),
           'updated_at': SqlExpression.function('now', const []),
         },
@@ -157,16 +155,12 @@ void main() {
 
     test('json and interval helpers bind parameters', () {
       final params = <Object?>[];
-      final json = SqlExpression.json({'a': 1}).toSql(
-        't',
-        params,
-        placeholderForIndex: (index) => '\$$index',
-      );
-      final interval = SqlExpression.postgresInterval(months: 1).toSql(
-        't',
-        params,
-        placeholderForIndex: (index) => '\$$index',
-      );
+      final json = SqlExpression.json({
+        'a': 1,
+      }).toSql('t', params, placeholderForIndex: (index) => '\$$index');
+      final interval = SqlExpression.postgresInterval(
+        months: 1,
+      ).toSql('t', params, placeholderForIndex: (index) => '\$$index');
       expect(json, '\$1::jsonb');
       expect(interval, "interval '1 months'");
       expect(params, ['{"a":1}']);

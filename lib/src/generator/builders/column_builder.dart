@@ -23,7 +23,8 @@ class ColumnDescriptorBuilder {
       'uuid': literalBool(column.uuid),
       'isDeletedAt': literalBool(column.isDeletedAt),
       'useUtcForTimestamp': literalBool(column.useUtcForTimestamp),
-      if (column.dimensions != null) 'dimensions': literalNum(column.dimensions!),
+      if (column.dimensions != null)
+        'dimensions': literalNum(column.dimensions!),
       if (column.defaultLiteral != null)
         'defaultValue': CodeExpression(Code(column.defaultLiteral!)),
     });

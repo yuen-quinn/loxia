@@ -10,11 +10,8 @@ class OrderBy {
 
   final bool nullsLast;
 
-  const OrderBy(
-    this.field, {
-    this.ascending = true,
-    this.nullsLast = false,
-  }) : expression = null;
+  const OrderBy(this.field, {this.ascending = true, this.nullsLast = false})
+    : expression = null;
 
   const OrderBy.expression(
     SqlExpression this.expression, {
@@ -69,17 +66,16 @@ class SqlExpression implements WhereExpression {
   }
 
   /// A function call, for example `lower(...)` or `COALESCE(...)`.
-  factory SqlExpression.function(
-    String name,
-    List<SqlExpression> arguments,
-  ) {
+  factory SqlExpression.function(String name, List<SqlExpression> arguments) {
     return SqlExpression((alias, params, placeholderForIndex) {
       final rendered = arguments
-          .map((arg) => arg.toSql(
-                alias,
-                params,
-                placeholderForIndex: placeholderForIndex,
-              ))
+          .map(
+            (arg) => arg.toSql(
+              alias,
+              params,
+              placeholderForIndex: placeholderForIndex,
+            ),
+          )
           .join(', ');
       return '$name($rendered)';
     });
@@ -194,10 +190,7 @@ class SqlExpression implements WhereExpression {
   /// This is an ORM-level escape hatch for database features the typed helpers
   /// do not cover yet (full-text search, JSONB operators, ...). Values are still
   /// bound as parameters, never interpolated.
-  factory SqlExpression.raw(
-    String sql, [
-    List<Object?> values = const [],
-  ]) {
+  factory SqlExpression.raw(String sql, [List<Object?> values = const []]) {
     return SqlExpression((_, params, placeholderForIndex) {
       var index = 0;
       return sql.replaceAllMapped(RegExp(r'\?'), (match) {
@@ -222,10 +215,9 @@ class SqlExpression implements WhereExpression {
       SqlExpression.function('COUNT', [expression]);
 
   /// A JSONB parameter. Maps and lists are JSON encoded by the ORM.
-  factory SqlExpression.json(Object? value) => SqlExpression.raw(
-    '?::jsonb',
-    [value is String ? value : jsonEncode(value)],
-  );
+  factory SqlExpression.json(Object? value) => SqlExpression.raw('?::jsonb', [
+    value is String ? value : jsonEncode(value),
+  ]);
 
   /// A pgvector parameter encoded as its textual literal.
   factory SqlExpression.vector(List<double> value) => SqlExpression.raw(
@@ -298,21 +290,24 @@ class SqlExpression implements WhereExpression {
     return SqlExpression((alias, params, ph) {
       if (list.isEmpty) return '1 = 0';
       final column = toSql(alias, params, placeholderForIndex: ph);
-      final bound = list.map((value) {
-        params.add(value);
-        return ph(params.length);
-      }).join(', ');
+      final bound = list
+          .map((value) {
+            params.add(value);
+            return ph(params.length);
+          })
+          .join(', ');
       return '$column IN ($bound)';
     });
   }
 
   SqlExpression notInList(Iterable<Object?> values) => inList(values).not();
 
-  SqlExpression and(WhereExpression other) => SqlExpression((alias, params, ph) {
-    final left = toSql(alias, params, placeholderForIndex: ph);
-    final right = other.toSql(alias, params, placeholderForIndex: ph);
-    return '($left) AND ($right)';
-  });
+  SqlExpression and(WhereExpression other) =>
+      SqlExpression((alias, params, ph) {
+        final left = toSql(alias, params, placeholderForIndex: ph);
+        final right = other.toSql(alias, params, placeholderForIndex: ph);
+        return '($left) AND ($right)';
+      });
 
   SqlExpression or(WhereExpression other) => SqlExpression((alias, params, ph) {
     final left = toSql(alias, params, placeholderForIndex: ph);
@@ -333,19 +328,15 @@ class SqlExpression implements WhereExpression {
       SqlExpression.binary(this, '->>', SqlExpression.value(key));
 
   /// `expression::jsonb @> value::jsonb`.
-  SqlExpression jsonContains(Object? value) => SqlExpression.binary(
-    cast('jsonb'),
-    '@>',
-    SqlExpression.json(value),
-  );
+  SqlExpression jsonContains(Object? value) =>
+      SqlExpression.binary(cast('jsonb'), '@>', SqlExpression.json(value));
 
   /// Vector distance (`cosine`, `l2` or inner product).
   SqlExpression distance(
     List<double> vector, {
     VectorDistance metric = VectorDistance.cosine,
   }) {
-    final literal =
-        '[${vector.map((value) => value.toString()).join(',')}]';
+    final literal = '[${vector.map((value) => value.toString()).join(',')}]';
     return SqlExpression((alias, params, placeholderForIndex) {
       final column = toSql(
         alias,
@@ -390,11 +381,7 @@ class SqlExpression implements WhereExpression {
     List<Object?> params, {
     String Function(int index)? placeholderForIndex,
   }) {
-    return _render(
-      alias,
-      params,
-      placeholderForIndex ?? ((_) => '?'),
-    );
+    return _render(alias, params, placeholderForIndex ?? ((_) => '?'));
   }
 }
 
@@ -778,7 +765,8 @@ class QueryField<T> {
       );
 
   /// The quoted reference for this field, including the table alias.
-  String get columnRef => '${quoteSqlIdentifier(_alias)}.'
+  String get columnRef =>
+      '${quoteSqlIdentifier(_alias)}.'
       '${quoteSqlIdentifier(_column)}';
 
   /// This field as a projection expression.
@@ -786,8 +774,7 @@ class QueryField<T> {
 
   SqlExpression cast(String type) => asExpression.cast(type);
 
-  SqlExpression count() =>
-      SqlExpression.function('COUNT', [asExpression]);
+  SqlExpression count() => SqlExpression.function('COUNT', [asExpression]);
 
   SqlExpression countDistinct() => SqlExpression.raw(
     'COUNT(DISTINCT ${quoteSqlIdentifier(_alias)}.'
@@ -795,11 +782,10 @@ class QueryField<T> {
   );
 
   /// `COALESCE(field, value)`.
-  SqlExpression coalesce(Object? fallback) =>
-      SqlExpression.function('COALESCE', [
-        asExpression,
-        SqlExpression.value(fallback),
-      ]);
+  SqlExpression coalesce(Object? fallback) => SqlExpression.function(
+    'COALESCE',
+    [asExpression, SqlExpression.value(fallback)],
+  );
 
   /// Compares this field with an expression instead of a literal.
   SqlExpression equalsExpression(SqlExpression other) =>
@@ -827,11 +813,9 @@ extension QueryFieldNullableNumAggregates<T extends num> on QueryField<T?> {
 }
 
 extension QueryFieldStringExpressions on QueryField<String> {
-  SqlExpression get lower =>
-      SqlExpression.function('LOWER', [asExpression]);
+  SqlExpression get lower => SqlExpression.function('LOWER', [asExpression]);
 
-  SqlExpression get upper =>
-      SqlExpression.function('UPPER', [asExpression]);
+  SqlExpression get upper => SqlExpression.function('UPPER', [asExpression]);
 
   SqlExpression get trim => SqlExpression.function('TRIM', [asExpression]);
 
@@ -840,11 +824,9 @@ extension QueryFieldStringExpressions on QueryField<String> {
 }
 
 extension QueryFieldNullableStringExpressions on QueryField<String?> {
-  SqlExpression get lower =>
-      SqlExpression.function('LOWER', [asExpression]);
+  SqlExpression get lower => SqlExpression.function('LOWER', [asExpression]);
 
-  SqlExpression get upper =>
-      SqlExpression.function('UPPER', [asExpression]);
+  SqlExpression get upper => SqlExpression.function('UPPER', [asExpression]);
 
   SqlExpression get trim => SqlExpression.function('TRIM', [asExpression]);
 
@@ -874,10 +856,9 @@ extension QueryFieldVectorExpressions on QueryField<List<double>> {
     VectorDistance metric = VectorDistance.cosine,
   }) {
     final literal = _vectorLiteral(vector);
-    return SqlExpression.raw(
-      '($columnRef ${metric.operator} ?::vector)',
-      [literal],
-    );
+    return SqlExpression.raw('($columnRef ${metric.operator} ?::vector)', [
+      literal,
+    ]);
   }
 
   SqlExpression cosineDistance(List<double> vector) =>
@@ -896,10 +877,9 @@ extension QueryFieldNullableVectorExpressions on QueryField<List<double>?> {
     VectorDistance metric = VectorDistance.cosine,
   }) {
     final literal = _vectorLiteral(vector);
-    return SqlExpression.raw(
-      '($columnRef ${metric.operator} ?::vector)',
-      [literal],
-    );
+    return SqlExpression.raw('($columnRef ${metric.operator} ?::vector)', [
+      literal,
+    ]);
   }
 
   SqlExpression cosineDistance(List<double> vector) =>

@@ -230,8 +230,7 @@ class EntityDescriptorBuilder {
 
     if (c.type == ColumnType.vector) {
       final source = "row['${c.name}']";
-      final decoded =
-          '((decodeVectorColumn($source) as List).cast<double>())';
+      final decoded = '((decodeVectorColumn($source) as List).cast<double>())';
       final expr = isNullable ? '$source == null ? null : $decoded' : decoded;
       return CodeExpression(Code(expr));
     }
