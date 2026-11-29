@@ -230,6 +230,9 @@ class SqliteEngine implements EngineAdapter {
   }
 
   @override
+  Future<void> setVectorSearchEfSearch(int value) async {}
+
+  @override
   Future<List<int>> getAppliedVersions() async {
     final db = _ensureDb();
     final rs = db.select(

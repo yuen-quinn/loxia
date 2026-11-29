@@ -27,6 +27,7 @@ class GenColumn {
     this.useUtcForTimestamp = false,
     this.defaultLiteral,
     this.jsonDecodeTemplate,
+    this.dimensions,
   });
 
   final String name;
@@ -47,6 +48,7 @@ class GenColumn {
   final bool useUtcForTimestamp;
   final String? defaultLiteral;
   final String? jsonDecodeTemplate;
+  final int? dimensions;
 }
 
 /// Represents a parsed join column configuration.

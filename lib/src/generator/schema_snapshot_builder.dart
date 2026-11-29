@@ -339,6 +339,8 @@ class SchemaSnapshotBuilder implements Builder {
         return 'blob';
       case ColumnType.uuid:
         return 'uuid';
+      case ColumnType.vector:
+        return 'vector';
     }
   }
 

@@ -27,6 +27,42 @@ Object? decodeJsonColumn(Object? value) {
   return value;
 }
 
+/// Encodes a vector column value as the textual pgvector literal.
+///
+/// `package:postgres` sends the value to PostgreSQL, which casts it to the
+/// column's `vector` type. Keeping this a String also avoids the driver
+/// interpreting a `List<double>` as a PostgreSQL array.
+Object? encodeVectorColumn(Object? value) {
+  if (value == null) return null;
+  if (value is String) return value;
+  if (value is List) {
+    return '[${value.map((item) => item.toString()).join(',')}]';
+  }
+  throw ArgumentError.value(value, 'value', 'Expected List<num> for a vector');
+}
+
+/// Decodes a pgvector value into a `List<double>`.
+Object? decodeVectorColumn(Object? value) {
+  if (value == null) return null;
+  if (value is List) {
+    return value.map((item) => (item as num).toDouble()).toList();
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    final inner = trimmed.startsWith('[') && trimmed.endsWith(']')
+        ? trimmed.substring(1, trimmed.length - 1)
+        : trimmed.startsWith('{') && trimmed.endsWith('}')
+        ? trimmed.substring(1, trimmed.length - 1)
+        : trimmed;
+    if (inner.trim().isEmpty) return <double>[];
+    return inner
+        .split(',')
+        .map((item) => double.parse(item.trim()))
+        .toList(growable: false);
+  }
+  throw ArgumentError.value(value, 'value', 'Unsupported vector value');
+}
+
 /// Parses PostgreSQL array format: {val1,val2,"quoted, val"}
 List<String> _parsePostgresArray(String value) {
   final inner = value.substring(1, value.length - 1);

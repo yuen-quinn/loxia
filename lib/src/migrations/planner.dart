@@ -190,6 +190,8 @@ class MigrationPlanner {
   String _columnDDL(ColumnDescriptor c) {
     final type = c.autoIncrement && c.type == ColumnType.integer
         ? 'INTEGER'
+        : c.type == ColumnType.vector
+        ? 'VECTOR(${c.dimensions ?? 1024})'
         : _typeToSql(c.type);
     final parts = <String>['"${c.name}" $type'];
     // SQLite: INTEGER PRIMARY KEY AUTOINCREMENT columns must not have NOT NULL
@@ -256,6 +258,8 @@ class MigrationPlanner {
         return 'BLOB';
       case ColumnType.uuid:
         return 'UUID';
+      case ColumnType.vector:
+        return 'VECTOR(1024)';
     }
   }
 

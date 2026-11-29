@@ -14,7 +14,8 @@ export 'src/migrations/migration.dart';
 export 'src/repository/dtos.dart';
 export 'src/repository/entity_repository.dart';
 export 'src/repository/query.dart';
+export 'src/repository/table_query.dart';
 export 'src/util/entity_json_registry.dart';
 export 'src/util/json_utils.dart';
 
-export 'package:postgres/postgres.dart' show ConnectionSettings;
+export 'package:postgres/postgres.dart' show ConnectionSettings, PoolSettings;

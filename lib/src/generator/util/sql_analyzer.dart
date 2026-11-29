@@ -143,6 +143,8 @@ class SqlAnalyzer {
         return const ResolvedType(type: BasicType.text); // JSON as text
       case ColumnType.uuid:
         return const ResolvedType(type: BasicType.text);
+      case ColumnType.vector:
+        return const ResolvedType(type: BasicType.text);
     }
   }
 

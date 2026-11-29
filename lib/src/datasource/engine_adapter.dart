@@ -61,4 +61,8 @@ abstract class EngineAdapter {
 
   /// Returns applied migration versions, sorted ascending.
   Future<List<int>> getAppliedVersions();
+
+  /// Tunes the HNSW beam for the current transaction on engines that support
+  /// pgvector. Other engines ignore it.
+  Future<void> setVectorSearchEfSearch(int value) async {}
 }

@@ -117,9 +117,7 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
     );
     final limitSql = limit != null ? ' LIMIT $limit' : '';
     final offsetSql = offset != null ? ' OFFSET $offset' : '';
-    final orderBySql = orderBy == null || orderBy.isEmpty
-        ? ''
-        : ' ORDER BY ${orderBy.map((o) => '"$alias"."${o.field}" ${o.ascending ? 'ASC' : 'DESC'}').join(', ')}';
+    final orderBySql = _buildOrderBySql(alias, orderBy, params);
     final joinsSql = runtime.joins.map(_renderJoinClause).join(' ');
     final sql = StringBuffer();
     sql.write('SELECT $cols FROM $_qualifiedTableName AS "$alias"');
@@ -161,6 +159,119 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
       includeDeleted: includeDeleted,
     );
     return results.firstOrNull;
+  }
+
+  /// Executes an advanced SELECT and returns rows as maps.
+  ///
+  /// This is the escape hatch for projections, aggregates, joins and vector
+  /// ordering that do not map 1:1 to a partial entity. SQL is still assembled
+  /// by the ORM; values are always parameterized.
+  Future<List<Map<String, dynamic>>> findRows({
+    List<SqlColumn> columns = const [],
+    QueryBuilder<T>? where,
+    List<WhereExpression> filters = const [],
+    List<QueryJoin> joins = const [],
+    List<SqlExpression> groupBy = const [],
+    List<WhereExpression> having = const [],
+    List<OrderBy> orderBy = const [],
+    int? limit,
+    int? offset,
+    bool distinct = false,
+    bool forUpdate = false,
+    bool skipLocked = false,
+  }) async {
+    final alias = 't';
+    final runtime = QueryRuntimeContext(rootAlias: alias);
+    final boundContext = _fieldsContext.bind(runtime, alias);
+    final params = <Object?>[];
+    String placeholder(int index) => _engine.placeholderFor(index);
+
+    final selected = <String>[];
+    if (columns.isEmpty) {
+      for (final column in _descriptor.columns) {
+        selected.add(
+          '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(column.name)}',
+        );
+      }
+    } else {
+      for (final column in columns) {
+        selected.add(column.toSql(alias, params, placeholder));
+      }
+    }
+
+    final sql = StringBuffer();
+    sql.write('SELECT ');
+    if (distinct) sql.write('DISTINCT ');
+    sql.write(selected.join(', '));
+    sql.write(' FROM $_qualifiedTableName AS ${quoteSqlIdentifier(alias)}');
+    for (final join in joins) {
+      sql.write(
+        ' ${join.toSql(params: params, placeholderForIndex: placeholder)}',
+      );
+    }
+    for (final relationJoin in runtime.joins) {
+      sql.write(' ${_renderJoinClause(relationJoin)}');
+    }
+
+    final conditions = <String>[];
+    if (where != null) {
+      final rendered = where.toSql(
+        boundContext,
+        params,
+        placeholderForIndex: placeholder,
+      );
+      if (rendered != null && rendered.isNotEmpty) {
+        conditions.add(rendered);
+      }
+    }
+    for (final filter in filters) {
+      final rendered = filter.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholder,
+      );
+      if (rendered != null && rendered.isNotEmpty) {
+        conditions.add(rendered);
+      }
+    }
+    if (conditions.isNotEmpty) {
+      sql.write(' WHERE ${conditions.join(' AND ')}');
+    }
+
+    if (groupBy.isNotEmpty) {
+      final rendered = groupBy
+          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .join(', ');
+      sql.write(' GROUP BY $rendered');
+    }
+    if (having.isNotEmpty) {
+      final rendered = having
+          .map((expr) => expr.toSql(alias, params, placeholderForIndex: placeholder))
+          .join(' AND ');
+      sql.write(' HAVING $rendered');
+    }
+    if (orderBy.isNotEmpty) {
+      final rendered = orderBy.map((order) {
+        final direction = order.ascending ? 'ASC' : 'DESC';
+        final nulls = order.nullsLast ? ' NULLS LAST' : '';
+        final expression = order.expression;
+        if (expression != null) {
+          return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
+              '$direction$nulls';
+        }
+        return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
+            '$direction$nulls';
+      }).join(', ');
+      sql.write(' ORDER BY $rendered');
+    }
+    if (limit != null) sql.write(' LIMIT $limit');
+    if (offset != null) sql.write(' OFFSET $offset');
+    if (forUpdate) {
+      sql.write(' FOR UPDATE');
+      if (skipLocked) sql.write(' SKIP LOCKED');
+    }
+
+    return _engine.query(sql.toString(), params);
   }
 
   Future<T> save(P entity) async {
@@ -312,9 +423,7 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
     );
     final limitSql = limit != null ? ' LIMIT $limit' : '';
     final offsetSql = offset != null ? ' OFFSET $offset' : '';
-    final orderBySql = orderBy == null || orderBy.isEmpty
-        ? ''
-        : ' ORDER BY ${orderBy.map((o) => '"$alias"."${o.field}" ${o.ascending ? 'ASC' : 'DESC'}').join(', ')}';
+    final orderBySql = _buildOrderBySql(alias, orderBy, params);
     final joinsSql = runtime.joins.map(_renderJoinClause).join(' ');
     final sql = StringBuffer();
     sql.write('SELECT $cols FROM $_qualifiedTableName AS "$alias"');
@@ -351,6 +460,177 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
       includeDeleted: includeDeleted,
     );
     return results.firstOrNull;
+  }
+
+  /// Inserts several rows in a single statement.
+  Future<int> insertAll(Iterable<InsertDto<T>> values) async {
+    final rows = values.map((value) => value.toMap()).toList(growable: false);
+    if (rows.isEmpty) return 0;
+    return _insertRows(rows, _engine);
+  }
+
+  /// Inserts and, on conflict, updates the existing row.
+  ///
+  /// [conflictColumns] must match a unique constraint or unique index. By
+  /// default every inserted column except the conflict target is updated.
+  /// Use [updateExpressions] for `now()`, `EXCLUDED` expressions or counters.
+  Future<int> upsert(
+    InsertDto<T> values, {
+    required List<String> conflictColumns,
+    Iterable<String>? updateColumns,
+    Map<String, SqlExpression>? updateExpressions,
+    WhereExpression? where,
+  }) {
+    return upsertAll(
+      [values],
+      conflictColumns: conflictColumns,
+      updateColumns: updateColumns,
+      updateExpressions: updateExpressions,
+      where: where,
+    );
+  }
+
+  /// Bulk version of [upsert].
+  Future<int> upsertAll(
+    Iterable<InsertDto<T>> values, {
+    required List<String> conflictColumns,
+    Iterable<String>? updateColumns,
+    Map<String, SqlExpression>? updateExpressions,
+    WhereExpression? where,
+  }) async {
+    final rows = values.map((value) => value.toMap()).toList(growable: false);
+    if (rows.isEmpty) return 0;
+    final columns = <String>{};
+    for (final row in rows) {
+      columns.addAll(row.keys);
+    }
+    final orderedColumns = columns.toList(growable: false);
+    _encodeJsonColumnsForRows(rows);
+
+    final params = <Object?>[];
+    final buffer = StringBuffer();
+    buffer.write('INSERT INTO ${_descriptor.tableName} ');
+    buffer.write(
+      '(${orderedColumns.map(quoteSqlIdentifier).join(', ')}) VALUES ',
+    );
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) buffer.write(', ');
+      buffer.write('(');
+      for (var j = 0; j < orderedColumns.length; j++) {
+        if (j > 0) buffer.write(', ');
+        params.add(rows[i][orderedColumns[j]]);
+        buffer.write('?');
+      }
+      buffer.write(')');
+    }
+
+    buffer.write(
+      ' ON CONFLICT (${conflictColumns.map(quoteSqlIdentifier).join(', ')}) ',
+    );
+    final updates = updateExpressions == null
+        ? <String, SqlExpression>{}
+        : Map<String, SqlExpression>.from(updateExpressions);
+    final updateTargets = updateColumns ??
+        orderedColumns.where((column) => !conflictColumns.contains(column));
+    for (final column in updateTargets) {
+      updates.putIfAbsent(
+        column,
+        () => SqlExpression.raw('EXCLUDED.${quoteSqlIdentifier(column)}'),
+      );
+    }
+    buffer.write('DO UPDATE SET ');
+    var first = true;
+    for (final entry in updates.entries) {
+      if (!first) buffer.write(', ');
+      first = false;
+      buffer.write(
+        '${quoteSqlIdentifier(entry.key)} = '
+        '${entry.value.toSql('t', params)}',
+      );
+    }
+    if (where != null) {
+      buffer.write(' WHERE ${where.toSql('t', params)}');
+    }
+    return _engine.execute(buffer.toString(), params);
+  }
+
+  /// Updates a set of columns, including explicit `null` values that generated
+  /// update DTOs omit.
+  Future<int> updateMap(
+    Map<String, Object?> values, {
+    required QueryBuilder<T> where,
+  }) {
+    final expressions = <String, SqlExpression>{
+      for (final entry in values.entries)
+        entry.key: SqlExpression.value(entry.value),
+    };
+    return updateExpressions(expressions, where: where);
+  }
+
+  /// Updates columns using SQL expressions (`now()`, counters, ...).
+  Future<int> updateExpressions(
+    Map<String, SqlExpression> values, {
+    required QueryBuilder<T> where,
+  }) async {
+    if (values.isEmpty) return 0;
+    final params = <Object?>[];
+    String placeholder(int index) => _engine.placeholderFor(index);
+    final sets = <String>[];
+    for (final entry in values.entries) {
+      sets.add(
+        '${quoteSqlIdentifier(entry.key)} = '
+        '${entry.value.toSql('t', params, placeholderForIndex: placeholder)}',
+      );
+    }
+    final runtime = QueryRuntimeContext(rootAlias: 't');
+    final boundContext = _fieldsContext.bind(runtime, 't');
+    final whereSql = where.toSql(
+      boundContext,
+      params,
+      placeholderForIndex: placeholder,
+    );
+    if (runtime.joins.isNotEmpty) {
+      throw UnsupportedError(
+        'Relation filters are not supported for update expressions.',
+      );
+    }
+    final sql =
+        'UPDATE ${_descriptor.tableName} AS "t" SET ${sets.join(', ')} WHERE $whereSql';
+    return _engine.execute(sql, params);
+  }
+
+  Future<int> _insertRows(
+    List<Map<String, dynamic>> rows,
+    EngineAdapter engine,
+  ) async {
+    if (rows.isEmpty) return 0;
+    _encodeJsonColumnsForRows(rows);
+    final columns = <String>{};
+    for (final row in rows) {
+      columns.addAll(row.keys);
+    }
+    final orderedColumns = columns.toList(growable: false);
+    final params = <Object?>[];
+    final groups = <String>[];
+    for (final row in rows) {
+      final placeholders = <String>[];
+      for (final column in orderedColumns) {
+        params.add(row[column]);
+        placeholders.add(engine.placeholderFor(params.length));
+      }
+      groups.add('(${placeholders.join(', ')})');
+    }
+    final sql =
+        'INSERT INTO ${_descriptor.tableName} '
+        '(${orderedColumns.map(quoteSqlIdentifier).join(', ')}) '
+        'VALUES ${groups.join(', ')}';
+    return engine.execute(sql, params);
+  }
+
+  void _encodeJsonColumnsForRows(List<Map<String, dynamic>> rows) {
+    for (final row in rows) {
+      _encodeJsonColumns(row);
+    }
   }
 
   Future<Object?> insert(InsertDto<T> values) async {
@@ -1820,6 +2100,25 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
         (entity as dynamic).id = value;
       } catch (_) {}
     }
+  }
+
+  String _buildOrderBySql(
+    String alias,
+    List<OrderBy>? orderBy,
+    List<Object?> params,
+  ) {
+    if (orderBy == null || orderBy.isEmpty) return '';
+    final parts = orderBy.map((order) {
+      final direction = order.ascending ? 'ASC' : 'DESC';
+      final nulls = order.nullsLast ? ' NULLS LAST' : '';
+      final expression = order.expression;
+      if (expression != null) {
+        final sql = expression.toSql(alias, params);
+        return '$sql $direction$nulls';
+      }
+      return '"$alias"."${order.field}" $direction$nulls';
+    }).join(', ');
+    return ' ORDER BY $parts';
   }
 
   String _renderJoinClause(RelationJoinSpec spec) {

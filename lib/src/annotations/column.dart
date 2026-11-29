@@ -7,6 +7,9 @@ class Column {
   final dynamic defaultValue;
   final String? enumValueField;
 
+  /// Vector length for [ColumnType.vector] columns (pgvector).
+  final int? dimensions;
+
   const Column({
     this.name,
     this.type,
@@ -14,6 +17,7 @@ class Column {
     this.unique = false,
     this.defaultValue,
     this.enumValueField,
+    this.dimensions,
   });
 }
 
@@ -47,4 +51,5 @@ enum ColumnType {
   binary,
   blob,
   uuid,
+  vector,
 }

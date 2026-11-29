@@ -534,6 +534,7 @@ class LoxiaEntityGenerator extends GeneratorForAnnotation<EntityMeta> {
           useUtcForTimestamp: useUtcForTimestamp,
           defaultLiteral: _dartObjToLiteral(defaultValue, type: dartType),
           jsonDecodeTemplate: jsonDecodeTemplate,
+          dimensions: colAnn?.peek('dimensions')?.intValue,
         ),
       );
     }

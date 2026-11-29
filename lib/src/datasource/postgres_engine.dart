@@ -299,6 +299,15 @@ class PostgresEngine implements EngineAdapter {
   }
 
   @override
+  Future<void> setVectorSearchEfSearch(int value) async {
+    final db = _ensureSessionExecutor();
+    final safe = value.clamp(1, 1000);
+    await db.run(
+      (session) => session.execute('SET LOCAL hnsw.ef_search = $safe'),
+    );
+  }
+
+  @override
   Future<T> transaction<T>(
     Future<T> Function(EngineAdapter txEngine) action,
   ) async {
@@ -367,6 +376,9 @@ class PostgresEngine implements EngineAdapter {
     final type = (dataType ?? '').toUpperCase();
     final udt = (udtName ?? '').toUpperCase();
     if (type.contains('INT') || udt.contains('INT')) return ColumnType.integer;
+    if (type.contains('VECTOR') || udt.contains('VECTOR')) {
+      return ColumnType.vector;
+    }
     if (type.contains('UUID') || udt.contains('UUID')) return ColumnType.uuid;
     if (type.contains('CHAR') ||
         type.contains('TEXT') ||
@@ -458,6 +470,12 @@ class _PostgresSessionEngine implements EngineAdapter {
   @override
   Future<SchemaState> readSchema() async {
     return PostgresEngine._readSchemaWithSession(_session);
+  }
+
+  @override
+  Future<void> setVectorSearchEfSearch(int value) async {
+    final safe = value.clamp(1, 1000);
+    await _session.execute('SET LOCAL hnsw.ef_search = $safe');
   }
 
   @override

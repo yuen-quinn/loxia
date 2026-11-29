@@ -521,6 +521,11 @@ return grouped.entries.map((entry) {
       final casted = _castJson(c, decoded);
       return c.nullable ? '$readExpr == null ? null : $casted' : casted;
     }
+    if (c.type == ColumnType.vector) {
+      final decoded =
+          '((decodeVectorColumn($readExpr) as List).cast<double>())';
+      return c.nullable ? '$readExpr == null ? null : $decoded' : decoded;
+    }
     return c.nullable ? '$readExpr as $baseType?' : '$readExpr as $baseType';
   }
 

@@ -1,8 +1,454 @@
+import 'dart:convert';
+
 class OrderBy {
   final String field;
   final bool ascending;
 
-  const OrderBy(this.field, {this.ascending = true});
+  /// Optional expression ordering, for example a vector distance or
+  /// `similarity(...)`. When present, [field] is empty.
+  final SqlExpression? expression;
+
+  final bool nullsLast;
+
+  const OrderBy(
+    this.field, {
+    this.ascending = true,
+    this.nullsLast = false,
+  }) : expression = null;
+
+  const OrderBy.expression(
+    SqlExpression this.expression, {
+    this.ascending = true,
+    this.nullsLast = false,
+  }) : field = '';
+}
+
+/// Quotes a SQL identifier, preserving `table.column` and `*` forms.
+String quoteSqlIdentifier(String identifier) {
+  final trimmed = identifier.trim();
+  if (trimmed.isEmpty) return trimmed;
+  if (trimmed == '*') return '*';
+  if (trimmed.endsWith('.*')) {
+    final table = trimmed.substring(0, trimmed.length - 2);
+    return '${quoteSqlIdentifier(table)}.*';
+  }
+  final dot = trimmed.lastIndexOf('.');
+  if (dot > 0) {
+    return '${quoteSqlIdentifier(trimmed.substring(0, dot))}.'
+        '${quoteSqlIdentifier(trimmed.substring(dot + 1))}';
+  }
+  return '"${trimmed.replaceAll('"', '""')}"';
+}
+
+/// A SQL expression that can be used in SELECT, WHERE, HAVING, ORDER BY and
+/// UPDATE assignments.
+///
+/// Expressions are rendered by the ORM; application code never concatenates
+/// values into SQL. Values are always bound as parameters.
+class SqlExpression implements WhereExpression {
+  const SqlExpression(this._render);
+
+  final String Function(
+    String alias,
+    List<Object?> params,
+    String Function(int index) placeholderForIndex,
+  )
+  _render;
+
+  /// A quoted column, optionally qualified with a table alias.
+  factory SqlExpression.column(String column) {
+    return SqlExpression((_, __, ___) => quoteSqlIdentifier(column));
+  }
+
+  /// A bound literal value.
+  factory SqlExpression.value(Object? value) {
+    return SqlExpression((_, params, placeholderForIndex) {
+      params.add(value);
+      return placeholderForIndex(params.length);
+    });
+  }
+
+  /// A function call, for example `lower(...)` or `COALESCE(...)`.
+  factory SqlExpression.function(
+    String name,
+    List<SqlExpression> arguments,
+  ) {
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final rendered = arguments
+          .map((arg) => arg.toSql(
+                alias,
+                params,
+                placeholderForIndex: placeholderForIndex,
+              ))
+          .join(', ');
+      return '$name($rendered)';
+    });
+  }
+
+  /// A function call with named SQL arguments, for example
+  /// `make_interval(secs => 30)`.
+  factory SqlExpression.namedFunction(
+    String name,
+    Map<String, SqlExpression> arguments,
+  ) {
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final rendered = arguments.entries
+          .map(
+            (entry) =>
+                '${entry.key} => '
+                '${entry.value.toSql(alias, params, placeholderForIndex: placeholderForIndex)}',
+          )
+          .join(', ');
+      return '$name($rendered)';
+    });
+  }
+
+  /// `CASE WHEN condition THEN then [ELSE otherwise] END`.
+  factory SqlExpression.caseWhen({
+    required WhereExpression condition,
+    required SqlExpression then,
+    SqlExpression? otherwise,
+  }) {
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final when = condition.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      final thenSql = then.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      final elseSql = otherwise?.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      return 'CASE WHEN $when THEN $thenSql'
+          '${elseSql == null ? '' : ' ELSE $elseSql'} END';
+    });
+  }
+
+  /// `EXTRACT(part FROM expression)`.
+  factory SqlExpression.extract(String part, SqlExpression expression) {
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final value = expression.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      return 'EXTRACT($part FROM $value)';
+    });
+  }
+
+  /// A PostgreSQL interval literal.
+  factory SqlExpression.interval(Duration duration) {
+    final seconds = duration.inSeconds;
+    return SqlExpression.raw("interval '$seconds seconds'");
+  }
+
+  /// A PostgreSQL interval with explicit integer fields.
+  factory SqlExpression.postgresInterval({
+    int years = 0,
+    int months = 0,
+    int days = 0,
+    int hours = 0,
+    int minutes = 0,
+    int seconds = 0,
+  }) {
+    final parts = <String>[
+      if (years != 0) '$years years',
+      if (months != 0) '$months months',
+      if (days != 0) '$days days',
+      if (hours != 0) '$hours hours',
+      if (minutes != 0) '$minutes minutes',
+      if (seconds != 0) '$seconds seconds',
+    ];
+    return SqlExpression.raw("interval '${parts.join(' ')}'");
+  }
+
+  /// A binary operation, for example `a + b` or `a LIKE b`.
+  factory SqlExpression.binary(
+    SqlExpression left,
+    String operator,
+    SqlExpression right,
+  ) {
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final leftSql = left.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      final rightSql = right.toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      return '($leftSql $operator $rightSql)';
+    });
+  }
+
+  /// Raw SQL with `?` markers for the supplied values.
+  ///
+  /// This is an ORM-level escape hatch for database features the typed helpers
+  /// do not cover yet (full-text search, JSONB operators, ...). Values are still
+  /// bound as parameters, never interpolated.
+  factory SqlExpression.raw(
+    String sql, [
+    List<Object?> values = const [],
+  ]) {
+    return SqlExpression((_, params, placeholderForIndex) {
+      var index = 0;
+      return sql.replaceAllMapped(RegExp(r'\?'), (match) {
+        if (index >= values.length) {
+          throw StateError('Not enough values for SQL expression: $sql');
+        }
+        params.add(values[index++]);
+        return placeholderForIndex(params.length);
+      });
+    });
+  }
+
+  /// The `EXCLUDED` row available in `ON CONFLICT DO UPDATE`.
+  factory SqlExpression.excluded(String column) =>
+      SqlExpression.raw('EXCLUDED.${quoteSqlIdentifier(column)}');
+
+  /// `COUNT(*)`.
+  factory SqlExpression.countAll() => SqlExpression.raw('COUNT(*)');
+
+  /// `COUNT(expression)`.
+  factory SqlExpression.countOf(SqlExpression expression) =>
+      SqlExpression.function('COUNT', [expression]);
+
+  /// A JSONB parameter. Maps and lists are JSON encoded by the ORM.
+  factory SqlExpression.json(Object? value) => SqlExpression.raw(
+    '?::jsonb',
+    [value is String ? value : jsonEncode(value)],
+  );
+
+  /// A pgvector parameter encoded as its textual literal.
+  factory SqlExpression.vector(List<double> value) => SqlExpression.raw(
+    '?::vector',
+    ['[${value.map((item) => item.toString()).join(',')}]'],
+  );
+
+  /// Renders this expression and assigns it [alias] in a SELECT list.
+  SqlColumn as(String alias) => SqlColumn(this, alias: alias);
+
+  SqlExpression eq(Object? value) => value == null
+      ? isNull()
+      : SqlExpression.binary(this, '=', SqlExpression.value(value));
+
+  SqlExpression neq(Object? value) => value == null
+      ? isNotNull()
+      : SqlExpression.binary(this, '<>', SqlExpression.value(value));
+
+  SqlExpression gt(Object? value) =>
+      SqlExpression.binary(this, '>', SqlExpression.value(value));
+
+  SqlExpression gte(Object? value) =>
+      SqlExpression.binary(this, '>=', SqlExpression.value(value));
+
+  SqlExpression lt(Object? value) =>
+      SqlExpression.binary(this, '<', SqlExpression.value(value));
+
+  SqlExpression lte(Object? value) =>
+      SqlExpression.binary(this, '<=', SqlExpression.value(value));
+
+  SqlExpression eqExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '=', other);
+
+  SqlExpression neqExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '<>', other);
+
+  SqlExpression isDistinctFrom(SqlExpression other) =>
+      SqlExpression.binary(this, 'IS DISTINCT FROM', other);
+
+  SqlExpression gtExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '>', other);
+
+  SqlExpression gteExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '>=', other);
+
+  SqlExpression ltExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '<', other);
+
+  SqlExpression lteExpr(SqlExpression other) =>
+      SqlExpression.binary(this, '<=', other);
+
+  SqlExpression like(Object? value) =>
+      SqlExpression.binary(this, 'LIKE', SqlExpression.value(value));
+
+  SqlExpression ilike(Object? value) =>
+      SqlExpression.binary(this, 'ILIKE', SqlExpression.value(value));
+
+  SqlExpression isNull() => SqlExpression((alias, params, ph) {
+    final sql = toSql(alias, params, placeholderForIndex: ph);
+    return '($sql) IS NULL';
+  });
+
+  SqlExpression isNotNull() => SqlExpression((alias, params, ph) {
+    final sql = toSql(alias, params, placeholderForIndex: ph);
+    return '($sql) IS NOT NULL';
+  });
+
+  SqlExpression inList(Iterable<Object?> values) {
+    final list = values.toList(growable: false);
+    return SqlExpression((alias, params, ph) {
+      if (list.isEmpty) return '1 = 0';
+      final column = toSql(alias, params, placeholderForIndex: ph);
+      final bound = list.map((value) {
+        params.add(value);
+        return ph(params.length);
+      }).join(', ');
+      return '$column IN ($bound)';
+    });
+  }
+
+  SqlExpression notInList(Iterable<Object?> values) => inList(values).not();
+
+  SqlExpression and(WhereExpression other) => SqlExpression((alias, params, ph) {
+    final left = toSql(alias, params, placeholderForIndex: ph);
+    final right = other.toSql(alias, params, placeholderForIndex: ph);
+    return '($left) AND ($right)';
+  });
+
+  SqlExpression or(WhereExpression other) => SqlExpression((alias, params, ph) {
+    final left = toSql(alias, params, placeholderForIndex: ph);
+    final right = other.toSql(alias, params, placeholderForIndex: ph);
+    return '($left) OR ($right)';
+  });
+
+  SqlExpression not() => SqlExpression((alias, params, ph) {
+    return 'NOT (${toSql(alias, params, placeholderForIndex: ph)})';
+  });
+
+  /// `expression -> key` (JSONB field).
+  SqlExpression jsonGet(String key) =>
+      SqlExpression.binary(this, '->', SqlExpression.value(key));
+
+  /// `expression ->> key` (JSONB field as text).
+  SqlExpression jsonGetText(String key) =>
+      SqlExpression.binary(this, '->>', SqlExpression.value(key));
+
+  /// `expression::jsonb @> value::jsonb`.
+  SqlExpression jsonContains(Object? value) => SqlExpression.binary(
+    cast('jsonb'),
+    '@>',
+    SqlExpression.json(value),
+  );
+
+  /// Vector distance (`cosine`, `l2` or inner product).
+  SqlExpression distance(
+    List<double> vector, {
+    VectorDistance metric = VectorDistance.cosine,
+  }) {
+    final literal =
+        '[${vector.map((value) => value.toString()).join(',')}]';
+    return SqlExpression((alias, params, placeholderForIndex) {
+      final column = toSql(
+        alias,
+        params,
+        placeholderForIndex: placeholderForIndex,
+      );
+      params.add(literal);
+      final placeholder = placeholderForIndex(params.length);
+      return '($column ${metric.operator} $placeholder::vector)';
+    });
+  }
+
+  SqlExpression cosineDistance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.cosine);
+
+  SqlExpression l2Distance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.l2);
+
+  SqlExpression innerProduct(List<double> vector) =>
+      distance(vector, metric: VectorDistance.innerProduct);
+
+  /// Casts the expression, e.g. `.cast('float8')`.
+  SqlExpression cast(String type) => SqlExpression((alias, params, ph) {
+    return '(${toSql(alias, params, placeholderForIndex: ph)})::$type';
+  });
+
+  SqlExpression operator +(SqlExpression other) =>
+      SqlExpression.binary(this, '+', other);
+
+  SqlExpression operator -(SqlExpression other) =>
+      SqlExpression.binary(this, '-', other);
+
+  SqlExpression operator *(SqlExpression other) =>
+      SqlExpression.binary(this, '*', other);
+
+  SqlExpression operator /(SqlExpression other) =>
+      SqlExpression.binary(this, '/', other);
+
+  @override
+  String toSql(
+    String alias,
+    List<Object?> params, {
+    String Function(int index)? placeholderForIndex,
+  }) {
+    return _render(
+      alias,
+      params,
+      placeholderForIndex ?? ((_) => '?'),
+    );
+  }
+}
+
+/// A projected expression with an optional output alias.
+class SqlColumn {
+  const SqlColumn(this.expression, {this.alias});
+
+  final SqlExpression expression;
+  final String? alias;
+
+  String toSql(
+    String alias,
+    List<Object?> params,
+    String Function(int index) placeholderForIndex,
+  ) {
+    final sql = expression.toSql(
+      alias,
+      params,
+      placeholderForIndex: placeholderForIndex,
+    );
+    final outputAlias = this.alias;
+    if (outputAlias == null || outputAlias.isEmpty) return sql;
+    return '$sql AS ${quoteSqlIdentifier(outputAlias)}';
+  }
+}
+
+enum QueryJoinType { inner, left }
+
+/// An explicit join between two tables.
+class QueryJoin {
+  const QueryJoin({
+    required this.table,
+    required this.alias,
+    required this.leftColumn,
+    required this.rightColumn,
+    this.type = QueryJoinType.inner,
+  });
+
+  final String table;
+  final String alias;
+
+  /// Qualified column on either side, for example `t.id` or `s.package_name`.
+  final String leftColumn;
+  final String rightColumn;
+  final QueryJoinType type;
+
+  String toSql({
+    List<Object?>? params,
+    String Function(int index)? placeholderForIndex,
+  }) {
+    final keyword = type == QueryJoinType.left ? 'LEFT JOIN' : 'INNER JOIN';
+    return '$keyword ${quoteSqlIdentifier(table)} AS ${quoteSqlIdentifier(alias)} '
+        'ON ${quoteSqlIdentifier(leftColumn)} = ${quoteSqlIdentifier(rightColumn)}';
+  }
 }
 
 /// Base interface for any WHERE fragment.
@@ -330,7 +776,144 @@ class QueryField<T> {
         other._column,
         operator,
       );
+
+  /// The quoted reference for this field, including the table alias.
+  String get columnRef => '${quoteSqlIdentifier(_alias)}.'
+      '${quoteSqlIdentifier(_column)}';
+
+  /// This field as a projection expression.
+  SqlExpression get asExpression => SqlExpression.column('$_alias.$_column');
+
+  SqlExpression cast(String type) => asExpression.cast(type);
+
+  SqlExpression count() =>
+      SqlExpression.function('COUNT', [asExpression]);
+
+  SqlExpression countDistinct() => SqlExpression.raw(
+    'COUNT(DISTINCT ${quoteSqlIdentifier(_alias)}.'
+    '${quoteSqlIdentifier(_column)})',
+  );
+
+  /// `COALESCE(field, value)`.
+  SqlExpression coalesce(Object? fallback) =>
+      SqlExpression.function('COALESCE', [
+        asExpression,
+        SqlExpression.value(fallback),
+      ]);
+
+  /// Compares this field with an expression instead of a literal.
+  SqlExpression equalsExpression(SqlExpression other) =>
+      SqlExpression.binary(asExpression, '=', other);
 }
+
+extension QueryFieldNumAggregates<T extends num> on QueryField<T> {
+  SqlExpression get sum => SqlExpression.function('SUM', [asExpression]);
+
+  SqlExpression get avg => SqlExpression.function('AVG', [asExpression]);
+
+  SqlExpression get min => SqlExpression.function('MIN', [asExpression]);
+
+  SqlExpression get max => SqlExpression.function('MAX', [asExpression]);
+}
+
+extension QueryFieldNullableNumAggregates<T extends num> on QueryField<T?> {
+  SqlExpression get sum => SqlExpression.function('SUM', [asExpression]);
+
+  SqlExpression get avg => SqlExpression.function('AVG', [asExpression]);
+
+  SqlExpression get min => SqlExpression.function('MIN', [asExpression]);
+
+  SqlExpression get max => SqlExpression.function('MAX', [asExpression]);
+}
+
+extension QueryFieldStringExpressions on QueryField<String> {
+  SqlExpression get lower =>
+      SqlExpression.function('LOWER', [asExpression]);
+
+  SqlExpression get upper =>
+      SqlExpression.function('UPPER', [asExpression]);
+
+  SqlExpression get trim => SqlExpression.function('TRIM', [asExpression]);
+
+  SqlExpression get length =>
+      SqlExpression.function('CHAR_LENGTH', [asExpression]);
+}
+
+extension QueryFieldNullableStringExpressions on QueryField<String?> {
+  SqlExpression get lower =>
+      SqlExpression.function('LOWER', [asExpression]);
+
+  SqlExpression get upper =>
+      SqlExpression.function('UPPER', [asExpression]);
+
+  SqlExpression get trim => SqlExpression.function('TRIM', [asExpression]);
+
+  SqlExpression get length =>
+      SqlExpression.function('CHAR_LENGTH', [asExpression]);
+}
+
+/// Vector comparison operators supported by pgvector.
+enum VectorDistance {
+  /// Cosine distance (`<=>`): `0` means identical direction.
+  cosine('<=>'),
+
+  /// Euclidean distance (`<->`).
+  l2('<->'),
+
+  /// Negative inner product (`<#>`); smaller is more similar.
+  innerProduct('<#>');
+
+  const VectorDistance(this.operator);
+
+  final String operator;
+}
+
+extension QueryFieldVectorExpressions on QueryField<List<double>> {
+  SqlExpression distance(
+    List<double> vector, {
+    VectorDistance metric = VectorDistance.cosine,
+  }) {
+    final literal = _vectorLiteral(vector);
+    return SqlExpression.raw(
+      '($columnRef ${metric.operator} ?::vector)',
+      [literal],
+    );
+  }
+
+  SqlExpression cosineDistance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.cosine);
+
+  SqlExpression l2Distance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.l2);
+
+  SqlExpression innerProduct(List<double> vector) =>
+      distance(vector, metric: VectorDistance.innerProduct);
+}
+
+extension QueryFieldNullableVectorExpressions on QueryField<List<double>?> {
+  SqlExpression distance(
+    List<double> vector, {
+    VectorDistance metric = VectorDistance.cosine,
+  }) {
+    final literal = _vectorLiteral(vector);
+    return SqlExpression.raw(
+      '($columnRef ${metric.operator} ?::vector)',
+      [literal],
+    );
+  }
+
+  SqlExpression cosineDistance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.cosine);
+
+  SqlExpression l2Distance(List<double> vector) =>
+      distance(vector, metric: VectorDistance.l2);
+
+  SqlExpression innerProduct(List<double> vector) =>
+      distance(vector, metric: VectorDistance.innerProduct);
+}
+
+String _vectorLiteral(List<double> vector) =>
+    '[${vector.map((value) => value.toString()).join(',')}]';
 
 extension QueryFieldNumShortcuts<T extends num> on QueryField<T> {
   ColumnPredicate<T> gt(T value) => this.greaterThan(value);

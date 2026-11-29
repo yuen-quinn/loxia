@@ -228,6 +228,14 @@ class EntityDescriptorBuilder {
       return CodeExpression(Code(_decodeJsonColumn(c)));
     }
 
+    if (c.type == ColumnType.vector) {
+      final source = "row['${c.name}']";
+      final decoded =
+          '((decodeVectorColumn($source) as List).cast<double>())';
+      final expr = isNullable ? '$source == null ? null : $decoded' : decoded;
+      return CodeExpression(Code(expr));
+    }
+
     if (baseType == 'bool') {
       final source = "row['${c.name}']";
       final expr = isNullable
@@ -312,6 +320,10 @@ class EntityDescriptorBuilder {
       return c.nullable
           ? value.equalTo(literalNull).conditional(literalNull, encoded)
           : encoded;
+    }
+
+    if (c.type == ColumnType.vector) {
+      return refer('encodeVectorColumn').call([value]);
     }
 
     if (c.isEnum) {

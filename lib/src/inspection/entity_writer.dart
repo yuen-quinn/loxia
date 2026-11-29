@@ -160,6 +160,8 @@ class EntityWriter {
         return 'Map<String, dynamic>'; // Or specific list?
       case ColumnType.uuid:
         return 'String';
+      case ColumnType.vector:
+        return 'List<double>';
     }
   }
 

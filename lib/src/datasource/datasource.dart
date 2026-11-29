@@ -6,6 +6,7 @@ import '../migrations/migration.dart';
 import '../migrations/planner.dart';
 import '../repository/dtos.dart';
 import '../repository/entity_repository.dart';
+import '../repository/table_query.dart';
 import 'engine_adapter.dart';
 
 abstract class DataSourceOptions {
@@ -127,6 +128,10 @@ class DataSource {
     );
   }
 
+  /// Starts an ORM table query for a table without a generated entity.
+  TableQuery table(String name, {String alias = 't'}) =>
+      TableQuery(_engine, name, alias: alias);
+
   /// Executes the provided action within a transactional context.
   Future<T> transaction<T>(Future<T> Function(LoxiaTransaction tx) action) {
     return _engine.transaction((txEngine) async {
@@ -142,6 +147,13 @@ class LoxiaTransaction {
 
   final Map<Type, EntityDescriptor> _registry;
   final EngineAdapter _engine;
+
+  /// Starts an ORM table query bound to this transaction.
+  TableQuery table(String name, {String alias = 't'}) =>
+      TableQuery(_engine, name, alias: alias);
+
+  /// A scalar SELECT bound to this transaction.
+  TableQuery expression() => TableQuery.expression(_engine);
 
   /// Returns a repository bound to this transaction.
   EntityRepository<T, PartialEntity<T>> getRepository<T extends Entity>() {

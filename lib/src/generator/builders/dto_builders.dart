@@ -608,6 +608,20 @@ String _fromMapColumnValue(GenColumn c, {required bool isInsertDto}) {
     );
   }
 
+  if (c.type == ColumnType.vector) {
+    final parsed = 'decodeVectorColumn($source)';
+    final casted = baseType == 'List<double>'
+        ? '(($parsed) as List).cast<double>()'
+        : '$parsed as $baseType';
+    return _wrapFromMapValue(
+      source: source,
+      hasKey: hasKey,
+      parsed: casted,
+      isNullable: isNullable,
+      defaultLiteral: defaultLiteral,
+    );
+  }
+
   if (baseType == 'bool') {
     final expr = '$source is bool ? $source : $source == 1';
     return _wrapFromMapValue(
@@ -815,6 +829,9 @@ String _enumToStorage(
   bool toUpdateDto = false,
   bool toDeletedAt = false,
 ]) {
+  if (c.type == ColumnType.vector) {
+    return 'encodeVectorColumn($expr)';
+  }
   if (!c.isEnum) return expr;
   return enumStoreExpression(
     c,

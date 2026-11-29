@@ -14,6 +14,7 @@ class ColumnDescriptor {
     this.isDeletedAt = false,
     this.useUtcForTimestamp = false,
     this.defaultValue,
+    this.dimensions,
   });
 
   final String name;
@@ -27,4 +28,7 @@ class ColumnDescriptor {
   final bool isDeletedAt;
   final bool useUtcForTimestamp;
   final dynamic defaultValue;
+
+  /// Vector length for [ColumnType.vector] columns.
+  final int? dimensions;
 }

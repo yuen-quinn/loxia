@@ -283,6 +283,9 @@ class MySqlEngine implements EngineAdapter {
   }
 
   @override
+  Future<void> setVectorSearchEfSearch(int value) async {}
+
+  @override
   Future<List<int>> getAppliedVersions() async {
     final rows = await query(
       'SELECT version FROM _loxia_migrations ORDER BY version',
@@ -526,6 +529,9 @@ class _MySqlSessionEngine implements EngineAdapter {
       ),
     );
   }
+
+  @override
+  Future<void> setVectorSearchEfSearch(int value) async {}
 
   @override
   Future<List<int>> getAppliedVersions() async {
