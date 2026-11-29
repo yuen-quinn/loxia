@@ -102,6 +102,33 @@ void main() {
       expect(engine.lastParams, ['%http%']);
     });
 
+    test('orders by a qualified field without double-qualifying it', () async {
+      final engine = _RecordingEngine();
+      await TableQuery(engine, 'tb_packages', alias: 'p').select(
+        columns: [SqlExpression.column('p.name').as('name')],
+        joins: const [
+          QueryJoin(
+            table: 'tb_package_scores',
+            alias: 's',
+            leftColumn: 's.package_name',
+            rightColumn: 'p.name',
+            type: QueryJoinType.left,
+          ),
+        ],
+        orderBy: [
+          const OrderBy('s.granted_points', ascending: false),
+          const OrderBy('p.name'),
+        ],
+        limit: 2,
+      );
+
+      expect(
+        engine.lastSql,
+        contains('ORDER BY "s"."granted_points" DESC, "p"."name" ASC'),
+      );
+      expect(engine.lastSql, isNot(contains('"p"."p".')));
+    });
+
     test('vector distance expression binds the vector literal', () async {
       final engine = _RecordingEngine();
       await TableQuery(engine, 'tb_package_embeddings').select(

@@ -235,6 +235,34 @@ void main() {
     });
   });
 
+  group('EntityRepository qualified ordering', () {
+    test('does not prefix an order field that is already qualified', () async {
+      final engine = _RepoFakeEngine(rows: const []);
+      final repository = EntityRepository<_StoreEntity, _StorePartial>(
+        _buildStoreDescriptor(),
+        engine,
+        const _StoreFields(),
+      );
+
+      await repository.findRows(
+        columns: [SqlExpression.column('t.id').as('id')],
+        joins: const [
+          QueryJoin(
+            table: 'scores',
+            alias: 's',
+            leftColumn: 's.store_id',
+            rightColumn: 't.id',
+            type: QueryJoinType.left,
+          ),
+        ],
+        orderBy: const [OrderBy('s.points', ascending: false)],
+      );
+
+      expect(engine.lastSql, contains('ORDER BY "s"."points" DESC'));
+      expect(engine.lastSql, isNot(contains('"t"."s".')));
+    });
+  });
+
   group('EntityRepository soft delete filtering', () {
     test('find adds deleted_at IS NULL by default', () async {
       final engine = _RepoFakeEngine(

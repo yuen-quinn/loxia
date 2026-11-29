@@ -266,7 +266,7 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
               return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
                   '$direction$nulls';
             }
-            return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
+            return '${quoteOrderByField(alias, order.field)} '
                 '$direction$nulls';
           })
           .join(', ');
@@ -2126,7 +2126,7 @@ class EntityRepository<T extends Entity, P extends PartialEntity<T>> {
             final sql = expression.toSql(alias, params);
             return '$sql $direction$nulls';
           }
-          return '"$alias"."${order.field}" $direction$nulls';
+          return '${quoteOrderByField(alias, order.field)} $direction$nulls';
         })
         .join(', ');
     return ' ORDER BY $parts';

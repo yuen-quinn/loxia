@@ -107,7 +107,7 @@ class TableQuery {
               return '${expression.toSql(alias, params, placeholderForIndex: placeholder)} '
                   '$direction$nulls';
             }
-            return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(order.field)} '
+            return '${quoteOrderByField(alias, order.field)} '
                 '$direction$nulls';
           })
           .join(', ');

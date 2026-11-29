@@ -98,6 +98,9 @@ class PostgresEngine implements EngineAdapter {
         (settings == null
             ? null
             : PoolSettings(
+                // Deriving from ConnectionSettings must not fall through to
+                // the PostgreSQL package's one-connection default.
+                maxConnectionCount: 10,
                 applicationName: settings.applicationName,
                 connectTimeout: settings.connectTimeout,
                 encoding: settings.encoding,

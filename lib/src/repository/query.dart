@@ -20,6 +20,16 @@ class OrderBy {
   }) : field = '';
 }
 
+/// Quotes an ORDER BY field, qualifying bare column names with [alias].
+///
+/// Fields that already carry a table alias (`p.name`) are used as-is;
+/// prefixing them again would produce an invalid `"p"."p"."name"` reference.
+String quoteOrderByField(String alias, String field) {
+  final trimmed = field.trim();
+  if (trimmed.contains('.')) return quoteSqlIdentifier(trimmed);
+  return '${quoteSqlIdentifier(alias)}.${quoteSqlIdentifier(trimmed)}';
+}
+
 /// Quotes a SQL identifier, preserving `table.column` and `*` forms.
 String quoteSqlIdentifier(String identifier) {
   final trimmed = identifier.trim();
