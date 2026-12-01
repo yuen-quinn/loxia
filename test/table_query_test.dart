@@ -192,5 +192,14 @@ void main() {
       expect(interval, "interval '1 months'");
       expect(params, ['{"a":1}']);
     });
+
+    test('jsonContains encodes array values as JSON arrays', () {
+      final params = <Object?>[];
+      final expression = SqlExpression.column('t.tags')
+          .jsonContains(['is:unlisted'])
+          .toSql('t', params, placeholderForIndex: (index) => '\$$index');
+      expect(expression, '(("t"."tags")::jsonb @> \$1::jsonb)');
+      expect(params, ['["is:unlisted"]']);
+    });
   });
 }
